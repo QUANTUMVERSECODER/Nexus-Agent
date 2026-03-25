@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus_secret
+      POSTGRES_DB: nexusagent
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+
+  api:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8088:8000"
+    env_file:
+      - .env
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      DATABASE_URL: postgresql+asyncpg://nexus:nexus_secret@postgres:5432/nexusagent
+      REDIS_URL: redis://redis:6379/0
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command: celery -A app.workers.celery_worker worker --loglevel=info
+    env_file:
+      - .env
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      DATABASE_URL: postgresql+asyncpg://nexus:nexus_secret@postgres:5432/nexusagent
+      REDIS_URL: redis://redis:6379/0
+
+volumes:
+  pgdata:
