@@ -71,46 +71,61 @@ export default function LoginPage() {
 
     const google = (window as any).google;
     if (google?.accounts?.oauth2) {
-      const tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: googleClientId,
-        scope: "openid email profile",
-        callback: async (tokenResponse: any) => {
-          if (tokenResponse.error) {
-            return;
-          }
-          if (tokenResponse.access_token) {
-            try {
-              const userInfoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-                headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
-              });
-              const userInfo = await userInfoRes.json();
-              const userEmail = userInfo.email || "google.user@helix.com";
-              const userName = userInfo.name || userEmail.split("@")[0];
-              const userPicture = userInfo.picture || null;
-
-              const res = await api.post("/auth/google", { email: userEmail, token: tokenResponse.access_token });
-              if (res.data?.access_token) {
-                const { setAuth } = useAuthStore.getState();
-                setAuth(userEmail, res.data.access_token, userName, userPicture);
-                toast.success(`Welcome ${userName}! Signed in via Google.`);
-                window.dispatchEvent(new Event("user-updated"));
-                router.push("/tasks/create");
+      try {
+        const tokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: googleClientId,
+          scope: "openid email profile",
+          error_callback: (err: any) => {
+            console.error("Google OAuth error:", err);
+            toast.error("Google popup was blocked or domain is unauthorized.", {
+              description: "Please allow popups in your browser or add your domain to Google Cloud Console.",
+            });
+          },
+          callback: async (tokenResponse: any) => {
+            if (tokenResponse.error) {
+              if (tokenResponse.error === "popup_closed_by_user") {
+                toast.info("Google Sign-In was cancelled.");
+              } else {
+                toast.error(`Google Sign-In error: ${tokenResponse.error}`);
               }
-            } catch (err) {
-              const fallbackEmail = "google.user@helix.com";
-              const res = await api.post("/auth/google", { email: fallbackEmail, token: tokenResponse.access_token });
-              if (res.data?.access_token) {
-                const { setAuth } = useAuthStore.getState();
-                setAuth(fallbackEmail, res.data.access_token, "Google User", null);
-                toast.success("Welcome! Signed in via Google Account.");
-                window.dispatchEvent(new Event("user-updated"));
-                router.push("/tasks/create");
+              return;
+            }
+            if (tokenResponse.access_token) {
+              try {
+                const userInfoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+                  headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
+                });
+                const userInfo = await userInfoRes.json();
+                const userEmail = userInfo.email || "google.user@helix.com";
+                const userName = userInfo.name || userEmail.split("@")[0];
+                const userPicture = userInfo.picture || null;
+
+                const res = await api.post("/auth/google", { email: userEmail, token: tokenResponse.access_token });
+                if (res.data?.access_token) {
+                  const { setAuth } = useAuthStore.getState();
+                  setAuth(userEmail, res.data.access_token, userName, userPicture);
+                  toast.success(`Welcome ${userName}! Signed in via Google.`);
+                  window.dispatchEvent(new Event("user-updated"));
+                  router.push("/tasks/create");
+                }
+              } catch (err) {
+                const fallbackEmail = "google.user@helix.com";
+                const res = await api.post("/auth/google", { email: fallbackEmail, token: tokenResponse.access_token });
+                if (res.data?.access_token) {
+                  const { setAuth } = useAuthStore.getState();
+                  setAuth(fallbackEmail, res.data.access_token, "Google User", null);
+                  toast.success("Welcome! Signed in via Google Account.");
+                  window.dispatchEvent(new Event("user-updated"));
+                  router.push("/tasks/create");
+                }
               }
             }
-          }
-        },
-      });
-      tokenClient.requestAccessToken();
+          },
+        });
+        tokenClient.requestAccessToken({ prompt: "" });
+      } catch (err) {
+        toast.error("Could not open Google Sign-In popup. Please allow popups for this site.");
+      }
     } else if (google?.accounts?.id) {
       google.accounts.id.initialize({
         client_id: googleClientId,
