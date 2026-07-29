@@ -27,6 +27,8 @@ services:
     depends_on:
       - postgres
       - redis
+    volumes:
+      - ./app:/app/app
     environment:
       DATABASE_URL: postgresql+asyncpg://nexus:nexus_secret@postgres:5432/nexusagent
       REDIS_URL: redis://redis:6379/0
@@ -40,6 +42,8 @@ services:
     depends_on:
       - postgres
       - redis
+    volumes:
+      - ./app:/app/app
     environment:
       DATABASE_URL: postgresql+asyncpg://nexus:nexus_secret@postgres:5432/nexusagent
       REDIS_URL: redis://redis:6379/0

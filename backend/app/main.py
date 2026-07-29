@@ -20,8 +20,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="NexusAgent API",
-    description="Backend API for the NexusAgent autonomous AI platform.",
+    title="HELIX API",
+    description="Backend API for the HELIX (Hybrid Execution & Learning Intelligence eXperience) autonomous AI platform.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -29,7 +29,8 @@ app = FastAPI(
 # ── CORS ──────────────────────────────────────────────────────
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=["*"],
+    allow_origin_regex=r"https?://.*",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -44,4 +45,4 @@ app.include_router(agents_router)
 @app.get("/", tags=["Health"])
 async def health_check():
     """Root health-check endpoint."""
-    return {"status": "ok", "service": "NexusAgent API", "version": "1.0.0"}
+    return {"status": "ok", "service": "HELIX API", "version": "1.0.0"}

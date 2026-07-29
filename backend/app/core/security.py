@@ -6,8 +6,12 @@ import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.base import get_db
+from app.models.user import User
 
 _bearer_scheme = HTTPBearer()
 
@@ -56,7 +60,17 @@ def decode_access_token(token: str) -> dict:
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
+    db: AsyncSession = Depends(get_db),
 ) -> int:
     """Dependency that extracts and returns the current user id from the JWT."""
     payload = decode_access_token(credentials.credentials)
-    return int(payload["sub"])
+    user_id = int(payload["sub"])
+    
+    # Verify user exists in the database
+    res = await db.execute(select(User).where(User.id == user_id))
+    if not res.scalars().first():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="User no longer exists"
+        )
+        
+    return user_id

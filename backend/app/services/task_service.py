@@ -9,8 +9,8 @@ from app.models.base import async_session
 from app.models.task import Task, TaskStep
 from app.models.task_result import TaskResult
 from app.agents.planner_agent import generate_plan
-from app.agents.browser_agent import search_web
-from app.agents.data_agent import extract_products, extract_text_blocks
+from app.agents.browser_agent import search_web, search_images
+from app.agents.data_agent import extract_products, extract_text_blocks, extract_images
 from app.agents.analysis_agent import analyze_data
 from app.core.logging import get_logger
 
@@ -34,26 +34,20 @@ async def run_task_pipeline(task_id: int) -> None:
         await db.commit()
 
         try:
-            # ── Step 1: Planning ──────────────────────────────
+            # ── Step 1 & 2: Planning & Browsing (Concurrent) ──────────
             plan_step = TaskStep(task_id=task_id, step_name="Planning Task", status="running")
-            db.add(plan_step)
-            await db.commit()
-
-            steps = await generate_plan(task.goal)
-            plan_step.status = "completed"
-            await db.commit()
-
-            # Persist generated sub-steps
-            for step_name in steps:
-                db.add(TaskStep(task_id=task_id, step_name=step_name, status="pending"))
-            await db.commit()
-
-            # ── Step 2: Browsing ──────────────────────────────
             browse_step = TaskStep(task_id=task_id, step_name="Searching Websites", status="running")
-            db.add(browse_step)
+            db.add_all([plan_step, browse_step])
             await db.commit()
 
-            html_content = await search_web(task.goal)
+            # Run LLM planning, web search, and image search concurrently
+            steps, html_content, real_images = await asyncio.gather(
+                generate_plan(task.goal),
+                search_web(task.goal),
+                search_images(task.goal)
+            )
+
+            plan_step.status = "completed"
             browse_step.status = "completed"
             await db.commit()
 
@@ -63,10 +57,26 @@ async def run_task_pipeline(task_id: int) -> None:
             await db.commit()
 
             products = extract_products(html_content)
+            html_images = extract_images(html_content)
+
+            # Combine real image URLs from Bing Images search with HTML extracted images
+            all_image_urls = real_images + [img["image_url"] for img in html_images if "image_url" in img]
+
             if not products:
                 # Fallback: extract raw text blocks for analysis
                 text_blocks = extract_text_blocks(html_content)
                 products = [{"content": block} for block in text_blocks[:20]]
+                # Attach real images to text blocks
+                for idx, img_url in enumerate(all_image_urls[:10]):
+                    if idx < len(products):
+                        products[idx]["image_url"] = img_url
+                    else:
+                        products.append({"name": f"Product Image {idx+1}", "image_url": img_url})
+            else:
+                # Attach real image URLs to products
+                for idx, prod in enumerate(products):
+                    if idx < len(all_image_urls):
+                        prod["image_url"] = all_image_urls[idx]
 
             extract_step.status = "completed"
             await db.commit()

@@ -36,3 +36,12 @@ class Settings(BaseSettings):
     }
 
 settings = Settings()
+
+# Diagnostic log to verify API key presence (masked)
+if not settings.GROQ_API_KEY:
+    import logging
+    logging.getLogger("uvicorn").warning("GROQ_API_KEY is NOT set in settings!")
+else:
+    key_hint = f"{settings.GROQ_API_KEY[:6]}...{settings.GROQ_API_KEY[-4:]}"
+    import logging
+    logging.getLogger("uvicorn").info(f"GROQ_API_KEY loaded successfully. Hint: {key_hint}")

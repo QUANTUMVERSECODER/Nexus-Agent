@@ -25,7 +25,7 @@ celery_app.conf.update(
 )
 
 
-@celery_app.task(name="execute_task", bind=True, max_retries=2)
+@celery_app.task(name="execute_task", bind=True, max_retries=2, time_limit=300, soft_time_limit=270)
 def execute_task(self, task_id: int) -> dict:
     """Celery task that runs the full agent pipeline for a given task ID.
 

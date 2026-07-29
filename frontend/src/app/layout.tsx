@@ -14,10 +14,22 @@ const jetbrainsMono = JetBrains_Mono({
 
 import { ThemeProvider } from "@/components/theme-provider";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { Toaster } from "sonner";
 
 export const metadata: Metadata = {
-  title: "NexusAgent | Autonomous AI Platform",
-  description: "Autonomous AI agents that execute internet tasks for users.",
+  title: "HELIX | Hybrid Execution & Learning Intelligence eXperience",
+  description: "Autonomous AI agents that execute complex web research & task execution.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon.png", type: "image/png" },
+    ],
+    shortcut: ["/favicon.ico"],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
 };
 
 export default function RootLayout({
@@ -37,6 +49,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <DashboardLayout>{children}</DashboardLayout>
+          <Toaster position="bottom-right" richColors closeButton />
         </ThemeProvider>
       </body>
     </html>

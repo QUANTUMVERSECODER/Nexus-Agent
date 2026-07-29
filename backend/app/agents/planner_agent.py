@@ -14,8 +14,11 @@ async def generate_plan(goal: str) -> list[str]:
     Returns a list of step description strings.
     """
     system_message = (
-        "You are a task planning agent. Given a user's goal, produce a JSON array of "
-        "concise step strings that an automated system should execute sequentially. "
+        "You are an elite, top-tier AI planner (e.g., McKinsey). Given a user's research goal, "
+        "produce a JSON array of 5-7 highly professional, technical, and analytical step strings that "
+        "an automated system will execute sequentially. "
+        "Use strong verbs and consultant-like terminology (e.g., 'Aggregating quantitative metrics...', "
+        "'Cross-referencing verified sources...', 'Synthesizing final executive summary...'). "
         "Return ONLY a valid JSON array of strings — no explanation, no markdown."
     )
     prompt = f"User goal: {goal}"
@@ -23,14 +26,27 @@ async def generate_plan(goal: str) -> list[str]:
     raw = await structured_completion(prompt, system_message=system_message)
 
     try:
-        steps = json.loads(raw)
-        if isinstance(steps, list):
-            logger.info(f"Generated {len(steps)} steps for goal: {goal[:80]}")
-            return [str(s) for s in steps]
-    except json.JSONDecodeError:
-        logger.warning("LLM returned non-JSON; falling back to line-split parsing")
+        data = json.loads(raw)
+        if isinstance(data, list):
+            logger.info(f"Generated {len(data)} steps (list) for goal: {goal[:80]}")
+            return [str(s).strip() for s in data if str(s).strip()]
+        elif isinstance(data, dict):
+            for key in ["steps", "plan", "execution_plan", "items", "tasks"]:
+                if key in data and isinstance(data[key], list):
+                    logger.info(f"Generated {len(data[key])} steps (dict.{key}) for goal: {goal[:80]}")
+                    return [str(s).strip() for s in data[key] if str(s).strip()]
+            for val in data.values():
+                if isinstance(val, list):
+                    logger.info(f"Generated {len(val)} steps (dict.value) for goal: {goal[:80]}")
+                    return [str(s).strip() for s in val if str(s).strip()]
+    except Exception as err:
+        logger.warning(f"LLM json parse error ({err}); falling back to line-split parsing")
 
     # Fallback: split by newlines and clean up
-    lines = [line.strip().lstrip("0123456789.-) ") for line in raw.splitlines() if line.strip()]
+    lines = [
+        line.strip().lstrip("0123456789.-*) ").strip('"\'')
+        for line in raw.splitlines()
+        if line.strip() and not line.strip().startswith(("{", "}", "[", "]", '"steps"'))
+    ]
     logger.info(f"Fallback parsed {len(lines)} steps for goal: {goal[:80]}")
     return lines

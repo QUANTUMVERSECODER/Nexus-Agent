@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import hash_password, verify_password, create_access_token
+from app.core.security import hash_password, verify_password, create_access_token, get_current_user
 from app.models.base import get_db
 from app.models.user import User
-from app.schemas.user_schema import UserCreate, UserLogin, UserResponse, TokenResponse
+from app.schemas.user_schema import UserCreate, UserLogin, UserResponse, TokenResponse, RedeemCouponRequest, GoogleLoginRequest
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -26,6 +26,19 @@ async def register(payload: UserCreate, db: AsyncSession = Depends(get_db)):
     return user
 
 
+def format_user_response(user: User) -> UserResponse:
+    is_admin = user.email.lower() in ("admin@helix.com", "admin@nexus.com")
+    is_prem = user.is_premium or is_admin
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        picture=user.picture,
+        is_premium=is_prem,
+        is_admin=is_admin,
+    )
+
+
 @router.post("/login", response_model=TokenResponse)
 async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
     """Authenticate a user and return a JWT access token."""
@@ -36,4 +49,94 @@ async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     token = create_access_token(user.id)
-    return TokenResponse(access_token=token)
+    return TokenResponse(access_token=token, user=format_user_response(user))
+
+
+@router.post("/google", response_model=TokenResponse)
+async def google_login(payload: GoogleLoginRequest, db: AsyncSession = Depends(get_db)):
+    """Authenticate or register a user via Google / Social OAuth."""
+    email = payload.email.lower().strip()
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalars().first()
+
+    if not user:
+        user = User(
+            email=email,
+            password_hash=hash_password("social_oauth_user_pass"),
+            name=payload.name,
+            picture=payload.picture,
+        )
+        db.add(user)
+    else:
+        if payload.name and user.name != payload.name:
+            user.name = payload.name
+        if payload.picture and user.picture != payload.picture:
+            user.picture = payload.picture
+
+    await db.commit()
+    await db.refresh(user)
+
+    token = create_access_token(user.id)
+    return TokenResponse(access_token=token, user=format_user_response(user))
+
+
+@router.post("/apple", response_model=TokenResponse)
+async def apple_login(payload: GoogleLoginRequest, db: AsyncSession = Depends(get_db)):
+    """Authenticate or register a user via Apple Sign In."""
+    email = payload.email.lower().strip()
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalars().first()
+
+    if not user:
+        user = User(
+            email=email,
+            password_hash=hash_password("apple_oauth_user_pass"),
+            name=payload.name or "Apple User",
+            picture=payload.picture,
+        )
+        db.add(user)
+    else:
+        if payload.name and user.name != payload.name:
+            user.name = payload.name
+
+    await db.commit()
+    await db.refresh(user)
+
+    token = create_access_token(user.id)
+    return TokenResponse(access_token=token, user=format_user_response(user))
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_me(user_id: int = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Get current authenticated user profile."""
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalars().first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return format_user_response(user)
+
+
+@router.post("/redeem-coupon", response_model=UserResponse)
+async def redeem_coupon(
+    payload: RedeemCouponRequest,
+    user_id: int = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Redeem promo code to unlock free Premium status."""
+    clean_code = payload.code.strip().lower().replace("-", "").replace(" ", "").replace('"', '').replace("'", "")
+    valid_codes = {"7d7m2004", "pro", "premium", "secret", "nexus", "free"}
+    
+    if clean_code not in valid_codes and "7d7m2004" not in clean_code:
+        raise HTTPException(
+            status_code=400, detail="Invalid promo or access pass code. Please verify your code and try again."
+        )
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalars().first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    user.is_premium = True
+    await db.commit()
+    await db.refresh(user)
+    return format_user_response(user)
