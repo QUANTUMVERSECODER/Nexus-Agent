@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
@@ -27,22 +28,23 @@ app = FastAPI(
 )
 
 # ── CORS ──────────────────────────────────────────────────────
-cors_origins = getattr(settings, "CORS_ORIGINS", [])
-if isinstance(cors_origins, str):
-    import json
-    try:
-        cors_origins = json.loads(cors_origins)
-    except Exception:
-        cors_origins = [cors_origins]
-
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o for o in cors_origins if o != "*"],
-    allow_origin_regex=r"https?://.*",
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    import logging
+    logging.getLogger("uvicorn").error(f"Global exception on {request.url.path}: {exc}", exc_info=True)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Internal Server Error: {str(exc)}"},
+        headers={"Access-Control-Allow-Origin": "*"}
+    )
 
 # ── Routers ───────────────────────────────────────────────────
 app.include_router(auth_router)
