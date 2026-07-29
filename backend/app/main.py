@@ -27,9 +27,17 @@ app = FastAPI(
 )
 
 # ── CORS ──────────────────────────────────────────────────────
+cors_origins = getattr(settings, "CORS_ORIGINS", [])
+if isinstance(cors_origins, str):
+    import json
+    try:
+        cors_origins = json.loads(cors_origins)
+    except Exception:
+        cors_origins = [cors_origins]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[o for o in cors_origins if o != "*"],
     allow_origin_regex=r"https?://.*",
     allow_credentials=True,
     allow_methods=["*"],

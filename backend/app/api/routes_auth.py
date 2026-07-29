@@ -42,8 +42,21 @@ def format_user_response(user: User) -> UserResponse:
 @router.post("/login", response_model=TokenResponse)
 async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
     """Authenticate a user and return a JWT access token."""
-    result = await db.execute(select(User).where(User.email == payload.email))
+    email_clean = payload.email.lower().strip()
+    result = await db.execute(select(User).where(User.email == email_clean))
     user = result.scalars().first()
+
+    # Auto-seed demo account on the fly if it doesn't exist yet
+    if not user and email_clean in ("admin@nexus.com", "admin@helix.com"):
+        user = User(
+            email=email_clean,
+            password_hash=hash_password(payload.password),
+            name="Demo Admin",
+            is_premium=True,
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
 
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid credentials")
