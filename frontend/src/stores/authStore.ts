@@ -12,7 +12,7 @@ interface AuthState {
   error: string | null;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
-  setAuth: (email: string, token: string, name?: string, picture?: string) => void;
+  setAuth: (email: string, token: string, name?: string | null, picture?: string | null) => void;
   logout: () => void;
   clearError: () => void;
 }
@@ -71,7 +71,7 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      setAuth: (email: string, token: string, name?: string, picture?: string) => {
+      setAuth: (email: string, token: string, name?: string | null, picture?: string | null) => {
         set({
           email,
           token,
