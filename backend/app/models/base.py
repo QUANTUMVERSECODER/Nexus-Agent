@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import NullPool
@@ -16,9 +17,13 @@ _sessionmaker = None
 def get_engine():
     global _engine
     if _engine is None:
-        # Use NullPool for better compatibility with multiple short-lived event loops
+        url = settings.async_database_url
+        # If default local postgres URL is present in production without valid remote host, default to SQLite
+        if ("postgres:5432" in url or "localhost:543" in url or "127.0.0.1" in url) and not os.getenv("DATABASE_URL"):
+            url = "sqlite+aiosqlite:///./nexus.db"
+
         _engine = create_async_engine(
-            settings.async_database_url, 
+            url, 
             echo=False, 
             future=True,
             poolclass=NullPool
@@ -46,14 +51,32 @@ async def get_db() -> AsyncSession:  # type: ignore[misc]
         yield session
 
 async def init_db() -> None:
-    """Create all tables (used at startup; prefer Alembic in production)."""
+    """Create all tables at startup (falls back to SQLite if PostgreSQL is unreachable)."""
+    global _engine, _sessionmaker
+    engine = get_engine()
     try:
-        engine = get_engine()
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
     except Exception as e:
         import logging
-        logging.getLogger("uvicorn").error(f"Database initialization warning: {e}")
+        logging.getLogger("uvicorn").warning(f"Database connection failed ({e}), falling back to SQLite.")
+        try:
+            _engine = create_async_engine(
+                "sqlite+aiosqlite:///./nexus.db",
+                echo=False,
+                future=True,
+                poolclass=NullPool
+            )
+            _sessionmaker = async_sessionmaker(
+                _engine,
+                class_=AsyncSession,
+                expire_on_commit=False
+            )
+            async with _engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            logging.getLogger("uvicorn").info("Successfully initialized SQLite fallback database.")
+        except Exception as fallback_err:
+            logging.getLogger("uvicorn").error(f"Fallback database initialization error: {fallback_err}")
 
 # Export async_session for backwards compatibility in services
 def async_session():
