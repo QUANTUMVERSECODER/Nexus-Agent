@@ -18,7 +18,7 @@ def get_engine():
     if _engine is None:
         # Use NullPool for better compatibility with multiple short-lived event loops
         _engine = create_async_engine(
-            settings.DATABASE_URL, 
+            settings.async_database_url, 
             echo=False, 
             future=True,
             poolclass=NullPool
@@ -47,9 +47,13 @@ async def get_db() -> AsyncSession:  # type: ignore[misc]
 
 async def init_db() -> None:
     """Create all tables (used at startup; prefer Alembic in production)."""
-    engine = get_engine()
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    try:
+        engine = get_engine()
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    except Exception as e:
+        import logging
+        logging.getLogger("uvicorn").error(f"Database initialization warning: {e}")
 
 # Export async_session for backwards compatibility in services
 def async_session():

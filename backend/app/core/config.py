@@ -12,7 +12,16 @@ class Settings(BaseSettings):
     """Application-wide configuration loaded from environment variables."""
 
     # ── Database ──────────────────────────────────────────────
-    DATABASE_URL: str = "postgresql+asyncpg://nexus:nexus_secret@postgres:5432/nexusagent"
+    DATABASE_URL: str = "sqlite+aiosqlite:///./nexus.db"
+
+    @property
+    def async_database_url(self) -> str:
+        url = self.DATABASE_URL
+        if url.startswith("postgres://"):
+            return url.replace("postgres://", "postgresql+asyncpg://", 1)
+        elif url.startswith("postgresql://") and not url.startswith("postgresql+asyncpg://"):
+            return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        return url
 
     # ── Redis / Celery ────────────────────────────────────────
     REDIS_URL: str = "redis://redis:6379/0"
