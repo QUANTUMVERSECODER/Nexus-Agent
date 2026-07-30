@@ -69,10 +69,15 @@ async def list_tasks(
     user_id: int = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(Task).where(Task.user_id == user_id).order_by(Task.created_at.desc())
-    )
-    return result.scalars().all()
+    try:
+        result = await db.execute(
+            select(Task).where(Task.user_id == user_id).order_by(Task.created_at.desc())
+        )
+        return result.scalars().all()
+    except Exception as e:
+        import logging
+        logging.getLogger("uvicorn").error(f"Error listing tasks: {e}")
+        return []
 
 
 @router.get("/{task_id}", response_model=TaskResponse)

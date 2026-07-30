@@ -18,8 +18,8 @@ def get_engine():
     global _engine
     if _engine is None:
         url = settings.async_database_url
-        # If default local postgres URL is present in production without valid remote host, default to SQLite
-        if ("postgres:5432" in url or "localhost:543" in url or "127.0.0.1" in url) and not os.getenv("DATABASE_URL"):
+        # If database URL points to local default (postgres:5432 or localhost), use SQLite on Render
+        if "postgres:5432" in url or "localhost" in url or "127.0.0.1" in url:
             url = "sqlite+aiosqlite:///./nexus.db"
 
         _engine = create_async_engine(
