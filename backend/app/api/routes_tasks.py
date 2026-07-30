@@ -4,7 +4,7 @@ import asyncio
 import json
 from typing import AsyncGenerator
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -15,6 +15,7 @@ from app.models.base import get_db, async_session
 from app.models.task import Task, TaskStep
 from app.schemas.task_schema import TaskCreate, TaskResponse, TaskListResponse
 from app.workers.celery_worker import execute_task
+from app.services.task_service import run_task_pipeline
 
 from datetime import datetime, timezone, timedelta
 from app.models.user import User
@@ -22,9 +23,19 @@ from app.models.user import User
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
 
 
+def dispatch_task_execution(task_id: int, background_tasks: BackgroundTasks):
+    try:
+        execute_task.delay(task_id)
+    except Exception as e:
+        import logging
+        logging.getLogger("uvicorn").warning(f"Celery/Redis unavailable ({e}), executing via background task.")
+        background_tasks.add_task(run_task_pipeline, task_id)
+
+
 @router.post("/", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
 async def create_task(
     payload: TaskCreate,
+    background_tasks: BackgroundTasks,
     user_id: int = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -54,7 +65,7 @@ async def create_task(
     await db.commit()
     await db.refresh(task)
 
-    execute_task.delay(task.id)
+    dispatch_task_execution(task.id, background_tasks)
 
     result = await db.execute(
         select(Task)
@@ -136,6 +147,7 @@ async def cancel_task(
 @router.post("/{task_id}/retry", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
 async def retry_task(
     task_id: int,
+    background_tasks: BackgroundTasks,
     user_id: int = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -152,7 +164,7 @@ async def retry_task(
     await db.commit()
     await db.refresh(new_task)
 
-    execute_task.delay(new_task.id)
+    dispatch_task_execution(new_task.id, background_tasks)
 
     result2 = await db.execute(
         select(Task)
